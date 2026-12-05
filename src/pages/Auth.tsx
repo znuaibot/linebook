@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/hooks/use-toast";
+import { getSupabaseErrorMessage } from "@/lib/supabaseError";
 
 const Auth = () => {
   const navigate = useNavigate();
@@ -26,7 +27,7 @@ const Auth = () => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (error) {
-      toast({ title: "登录失败", description: error.message, variant: "destructive" });
+      toast({ title: "登录失败", description: getSupabaseErrorMessage(error, "auth"), variant: "destructive" });
       return;
     }
     navigate("/", { replace: true });
@@ -43,7 +44,7 @@ const Auth = () => {
     });
     setLoading(false);
     if (error) {
-      toast({ title: "注册失败", description: error.message, variant: "destructive" });
+      toast({ title: "注册失败", description: getSupabaseErrorMessage(error, "auth"), variant: "destructive" });
       return;
     }
     // auto_confirm_email is on, so a session should exist

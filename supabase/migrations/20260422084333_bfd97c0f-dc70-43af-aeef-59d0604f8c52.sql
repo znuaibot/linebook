@@ -10,6 +10,7 @@ CREATE TABLE public.notes (
 );
 
 ALTER TABLE public.notes ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.notes TO authenticated;
 
 CREATE POLICY "Users can view their own note"
   ON public.notes FOR SELECT

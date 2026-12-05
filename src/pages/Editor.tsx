@@ -7,8 +7,9 @@ import { Download, LogOut } from "lucide-react";
 import { getDeviceId } from "@/lib/deviceId";
 import { htmlToMarkdown } from "@/lib/htmlToMarkdown";
 import { getCaretOffset, setCaretOffset } from "@/lib/cursor";
+import { getSupabaseErrorMessage } from "@/lib/supabaseError";
 
-type Status = "idle" | "saving" | "saved" | "offline";
+type Status = "idle" | "saving" | "saved" | "offline" | "failed";
 
 const Editor = () => {
   const navigate = useNavigate();
@@ -32,11 +33,13 @@ const Editor = () => {
       setStatus("saving");
       const { error } = await supabase
         .from("notes")
-        .update({ content: html, updated_by_device: deviceId.current })
-        .eq("user_id", userId);
+        .upsert(
+          { user_id: userId, content: html, updated_by_device: deviceId.current },
+          { onConflict: "user_id" },
+        );
       if (error) {
-        setStatus("offline");
-        if (manual) toast({ title: "保存失败", description: error.message, variant: "destructive" });
+        setStatus("failed");
+        if (manual) toast({ title: "保存失败", description: getSupabaseErrorMessage(error, "save"), variant: "destructive" });
         return;
       }
       lastSavedHtml.current = html;
@@ -90,16 +93,20 @@ const Editor = () => {
         .maybeSingle();
       if (cancelled) return;
       if (error) {
-        toast({ title: "加载失败", description: error.message, variant: "destructive" });
+        toast({ title: "加载失败", description: getSupabaseErrorMessage(error, "load"), variant: "destructive" });
         return;
       }
       const content = data?.content ?? "";
       if (!data) {
-        await supabase.from("notes").insert({
+        const { error: insertError } = await supabase.from("notes").upsert({
           user_id: userId,
           content: "",
           updated_by_device: deviceId.current,
-        });
+        }, { onConflict: "user_id" });
+        if (insertError) {
+          if (!cancelled) toast({ title: "初始化失败", description: getSupabaseErrorMessage(insertError, "save"), variant: "destructive" });
+          return;
+        }
       }
       lastSavedHtml.current = content;
       if (editorRef.current && editorRef.current.innerHTML !== content) {
@@ -206,7 +213,7 @@ const Editor = () => {
       upsert: false,
     });
     if (upErr) {
-      toast({ title: "图片上传失败", description: upErr.message, variant: "destructive" });
+      toast({ title: "图片上传失败", description: getSupabaseErrorMessage(upErr, "upload"), variant: "destructive" });
       return;
     }
     const { data: signed } = await supabase.storage
@@ -242,7 +249,7 @@ const Editor = () => {
   };
 
   const statusLabel =
-    status === "saving" ? "保存中…" : status === "saved" ? "已保存" : status === "offline" ? "离线" : "";
+    status === "saving" ? "保存中…" : status === "saved" ? "已保存" : status === "failed" ? "保存失败" : status === "offline" ? "离线" : "";
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -250,6 +257,9 @@ const Editor = () => {
         <div className="text-xs text-muted-foreground truncate max-w-[40%]">{email}</div>
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground min-w-[3rem] text-right">{statusLabel}</span>
+          {status === "failed" && (
+            <Button variant="ghost" size="sm" onClick={() => save(true)}>重试</Button>
+          )}
           <Button variant="ghost" size="sm" onClick={handleDownload} aria-label="下载为 Markdown">
             <Download />
             <span className="hidden sm:inline">下载</span>
