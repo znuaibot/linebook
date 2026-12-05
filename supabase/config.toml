@@ -1,0 +1,4 @@
+project_id = "linebook"
+
+[functions.mcp]
+verify_jwt = false
