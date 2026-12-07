@@ -1,4 +1,4 @@
-import animate from "tailwindcss-animate";
+import typography from "@tailwindcss/typography";
 
 import type { Config } from "tailwindcss";
 
@@ -89,5 +89,5 @@ export default {
       },
     },
   },
-  plugins: [animate],
+  plugins: [typography],
 } satisfies Config;

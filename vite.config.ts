@@ -1,7 +1,6 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
-import { componentTagger } from "lovable-tagger";
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -21,12 +20,28 @@ export default defineConfig(({ mode }) => {
         overlay: false,
       },
     },
-    plugins: [react(), mode === "development" && componentTagger()].filter(Boolean),
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: (id: string) => {
+            if (id.includes("@supabase") || id.includes("/node_modules/ws/")) return "supabase";
+            if (id.includes("/node_modules/preact/")) return "react";
+          },
+        },
+      },
+    },
+    plugins: [react()],
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),
+        // ponytail: Preact via compat layer, ~15 kB vs ~140 kB; drop these aliases to go back to React
+        "react/jsx-runtime": "preact/jsx-runtime",
+        "react/jsx-dev-runtime": "preact/jsx-runtime",
+        "react-dom/client": "preact/compat/client",
+        "react-dom": "preact/compat",
+        react: "preact/compat",
       },
-      dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime", "@tanstack/react-query", "@tanstack/query-core"],
+      dedupe: ["preact"],
     },
   };
 });
