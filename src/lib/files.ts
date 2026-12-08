@@ -101,8 +101,44 @@ export interface UploadResult {
   kind: FileKind;
 }
 
-/** Uploads one file. <=6 MiB goes through the SDK; larger files use resumable TUS with automatic retry/resume. */
+const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1", "heif"]);
+
+/** Phones can label HEIC as image/jpeg (.jpg), and browsers can't decode it, so trust the bytes, not `file.type`. */
+export async function isHeicBytes(file: Blob): Promise<boolean> {
+  const b = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const s = (from: number, to: number) => String.fromCharCode(...b.slice(from, to));
+  return b.length >= 12 && s(4, 8) === "ftyp" && HEIF_BRANDS.has(s(8, 12));
+}
+
+/** HEIC -> real JPEG (converter loaded lazily). Anything else, or a failed conversion, passes through untouched. */
+export async function normalizeImage(file: File): Promise<File> {
+  try {
+    if (!(await isHeicBytes(file))) return file;
+    const { heicTo } = await import("heic-to");
+    const blob = await heicTo({ blob: file, type: "image/jpeg", quality: 0.9 });
+    return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+}
+
+/** Normalizes the image (HEIC -> JPEG), then uploads. */
 export function uploadFile(opts: UploadOptions): { handle: UploadHandle; result: Promise<UploadResult> } {
+  let inner: UploadHandle | undefined;
+  let cancelled = false;
+  const result = normalizeImage(opts.file).then((file) => {
+    if (cancelled) throw new Error("已取消");
+    const r = uploadRaw({ ...opts, file });
+    inner = r.handle;
+    return r.result;
+  });
+  const promise = result.then(() => {});
+  promise.catch(() => {});
+  return { handle: { promise, cancel: () => { cancelled = true; inner?.cancel(); } }, result };
+}
+
+/** Uploads one file. <=6 MiB goes through the SDK; larger files use resumable TUS with automatic retry/resume. */
+function uploadRaw(opts: UploadOptions): { handle: UploadHandle; result: Promise<UploadResult> } {
   const { file, userId, kind, onProgress } = opts;
   const bucket = bucketFor(kind);
   const path = buildObjectPath(userId, file.name);
