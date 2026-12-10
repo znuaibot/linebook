@@ -4,6 +4,7 @@ import {
   deleteFile,
   filesFromTransfer,
   formatSize,
+  imagesFromTransfer,
   listFiles,
   signPaths,
   type FileKind,
@@ -39,6 +40,8 @@ const FilePanel = ({ userId, uploads, refreshKey, referenced, onUpload, onCancel
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const reqId = useRef(0);
+  const onUploadRef = useRef(onUpload);
+  onUploadRef.current = onUpload;
 
   const load = useCallback(async () => {
     const id = ++reqId.current;
@@ -73,6 +76,21 @@ const FilePanel = ({ userId, uploads, refreshKey, referenced, onUpload, onCancel
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [load]);
 
+  // Paste images anywhere outside the editor's textarea (the editor handles its own paste and inserts into the note).
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("textarea, input, [contenteditable='true']")) return;
+      const files = imagesFromTransfer(e.clipboardData);
+      if (!files.length) return;
+      e.preventDefault();
+      onUploadRef.current(files);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
+
   const switchTab = (k: FileKind) => {
     setTab(k);
     setPage(0);
@@ -87,16 +105,30 @@ const FilePanel = ({ userId, uploads, refreshKey, referenced, onUpload, onCancel
     });
 
   const download = async (f: StoredFile) => {
-    const map = await signPaths(f.bucket, [f.path], 300, f.name);
+    // 服务端 Content-Disposition 会把 ( ) 等符号转成 %28 %29 且浏览器按字面保存，
+    // 所以优先取成 Blob，再由前端用原始文件名保存；失败时回退到服务端下载。
+    const map = await signPaths(f.bucket, [f.path], 300);
     const url = map.get(f.path);
     if (!url) return onError("下载地址生成失败");
+    let href = url;
+    let blobUrl: string | null = null;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(String(res.status));
+      blobUrl = URL.createObjectURL(await res.blob());
+      href = blobUrl;
+    } catch {
+      const fallback = await signPaths(f.bucket, [f.path], 300, f.name);
+      href = fallback.get(f.path) ?? url;
+    }
     const a = document.createElement("a");
-    a.href = url;
+    a.href = href;
     a.download = f.name;
     a.rel = "noopener";
     document.body.appendChild(a);
     a.click();
     a.remove();
+    if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl!), 30_000);
   };
 
   const remove = async (targets: StoredFile[]) => {
@@ -203,7 +235,7 @@ const FilePanel = ({ userId, uploads, refreshKey, referenced, onUpload, onCancel
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {!items.length && !loading && (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            还没有{tab === "image" ? "图片" : "文件"}，拖拽到此处或点击 + 上传
+            还没有{tab === "image" ? "图片" : "文件"}，拖拽或粘贴图片到此处，或点击 + 上传
           </p>
         )}
 

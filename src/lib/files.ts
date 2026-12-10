@@ -286,3 +286,10 @@ export function filesFromTransfer(dt: DataTransfer | null): File[] {
   if (!out.length && dt.files) out.push(...Array.from(dt.files));
   return out;
 }
+
+/** Images only, for clipboard paste into the file panel (some platforms omit the MIME type, so check the extension too). */
+export function imagesFromTransfer(dt: DataTransfer | null): File[] {
+  return filesFromTransfer(dt).filter(
+    (f) => f.type.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|avif|heic|heif)$/i.test(f.name),
+  );
+}
